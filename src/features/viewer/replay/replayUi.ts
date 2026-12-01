@@ -29,6 +29,8 @@ export const DEFAULT_CALIBRATION: Calibration = {
 export type VideoQuality = 'auto' | 2160 | 1080 | 720;
 export type PipSize = 's' | 'm' | 'l';
 export type PipCorner = 'tl' | 'tr' | 'bl' | 'br';
+/** One camera, or 'all' = 2×2 grid of every camera. */
+export type PipView = CameraPosition | 'all';
 
 interface ReplayUiState {
   plotId: string | null;
@@ -38,14 +40,14 @@ interface ReplayUiState {
   pipSize: PipSize;
   pipCorner: PipCorner;
   pipExpanded: boolean;
-  pipCamera: CameraPosition;
+  pipCamera: PipView;
   /** Free-look offset added to the walking direction (radians); eases back to 0 while playing. */
   look: {yaw: number; pitch: number};
   /** Outline of the video's frame over the first-person 3D view. */
   showFrame: boolean;
   /** Bird's-eye path overview: top-down orbit view with the capture path drawn over the cloud. */
   pathView: boolean;
-  /** Set by CameraFeeds: what is actually playing, for display. */
+  /** Set by CameraFeeds: what the front (master) video is actually playing, for display. */
   activeRendition: string | null;
 
   loadForPlot: (plotId: string) => void;

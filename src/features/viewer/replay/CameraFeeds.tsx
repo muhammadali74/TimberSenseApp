@@ -1,30 +1,43 @@
 /**
  * WS-E. Camera feeds as a picture-in-picture window over the 3D view (shown while replaying).
- *  - Front: <video> at up to 4K. Plays the best rendition the browser can decode (4K HEVC → 4K H.264 →
- *    1080p → 720p); a decode error falls through to the next; "Auto" steps down if frames drop.
- *  - Left / Right / Back: "Camera offline" unless the manifest has them.
+ *  - Every camera in the manifest (front / left / right / back) plays; the rest show "Camera offline".
+ *  - Each plays the best rendition the browser can decode (4K HEVC → 4K H.264 → 1080p → 720p); a
+ *    decode error falls through to the next; "Auto" steps down if frames drop.
+ *  - "All" shows every camera in a 2×2 grid (Auto quality is capped at 1080p there, 4 decoders).
  *  - Sizes S / M / L, drag the header to snap to a corner, expand to fill the viewer.
- * The front <video> stays mounted during replay (even if the window is hidden) because it is the
- * replay's master clock (see replayClock.ts).
+ * The front <video> stays mounted during replay (even if hidden) because it is the replay's master
+ * clock (see replayClock.ts); the other cameras follow it (useFollowerVideo) and are only mounted
+ * while on screen.
  */
-import {GripHorizontal, Maximize2, Minimize2, VideoOff, X} from 'lucide-react';
+import {GripHorizontal, LayoutGrid, Maximize2, Minimize2, VideoOff, X} from 'lucide-react';
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {cn} from '@/lib/cn';
-import type {CameraPosition, Trajectory} from '@/types';
+import type {CameraPosition, PlotManifest, Trajectory} from '@/types';
 import {usePlotData} from '../PlotDataContext';
 import {useViewerStore} from '../store';
 import {CameraFrameOverlay} from './CameraFrameOverlay';
 import {useVideoOffset} from './ReplayTimeline';
-import {getFrontVideo, registerFrontVideo, toVideoTime} from './replayClock';
-import {type PipCorner, type PipSize, useReplayUi, type VideoQuality} from './replayUi';
+import {registerFrontVideo, toVideoTime, useFollowerVideo} from './replayClock';
+import {type PipCorner, type PipSize, type PipView, useReplayUi, type VideoQuality} from './replayUi';
 import {pickSource, type Source, sourcesFor, stepDown} from './videoSources';
 
-const CAMERAS: {id: CameraPosition; label: string}[] = [
-  {id: 'front', label: 'Front'},
-  {id: 'left', label: 'Left'},
-  {id: 'right', label: 'Right'},
-  {id: 'back', label: 'Back'},
+const CAMERAS: {id: CameraPosition; label: string; short: string}[] = [
+  {id: 'front', label: 'Front', short: 'F'},
+  {id: 'left', label: 'Left', short: 'L'},
+  {id: 'right', label: 'Right', short: 'R'},
+  {id: 'back', label: 'Back', short: 'B'},
 ];
+const GRID_AUTO_CAP = 1080;
+/** Tile position in the 2×2 grid (fixed order so the front <video> never remounts). */
+const GRID_SLOT: Record<CameraPosition, string> = {
+  front: 'left-0 top-0',
+  right: 'left-1/2 top-0',
+  left: 'left-0 top-1/2',
+  back: 'left-1/2 top-1/2',
+};
+
+const hasVideo = (m: PlotManifest, c: CameraPosition) => !!(m.files.videoRenditions?.[c]?.length || m.files.video?.[c]);
+
 const NEXT_SIZE: Record<PipSize, PipSize> = {s: 'm', m: 'l', l: 's'};
 const WIDTH: Record<PipSize, string> = {s: 'w-72', m: 'w-[30rem]', l: 'w-[44rem]'};
 const CORNER: Record<PipCorner, string> = {
@@ -57,7 +70,12 @@ function Pip({trajectory}: {trajectory: Trajectory}) {
   const ui = useReplayUi();
   const firstPerson = useViewerStore((s) => s.cameraMode === 'follow');
   const offset = useVideoOffset(trajectory);
-  const size: PipSize = firstPerson ? ui.pipSize : 's';
+  const liveCount = CAMERAS.filter((c) => hasVideo(manifest, c.id)).length;
+  // 'all' with a single live camera (e.g. after switching plots) falls back to front.
+  const view: PipView = ui.pipCamera === 'all' && liveCount < 2 ? 'front' : ui.pipCamera;
+  // The 2×2 grid needs room: always the large window.
+  let size: PipSize = firstPerson ? ui.pipSize : 's';
+  if (view === 'all') size = 'l';
   const box = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<{dx: number; dy: number} | null>(null);
 
@@ -86,6 +104,7 @@ function Pip({trajectory}: {trajectory: Trajectory}) {
   };
 
   const hidden = !ui.pipVisible;
+  const narrow = size === 's' && !ui.pipExpanded;
   return (
     <div
       ref={box}
@@ -106,22 +125,37 @@ function Pip({trajectory}: {trajectory: Trajectory}) {
         {!ui.pipExpanded && <GripHorizontal size={13} className="text-white/40" />}
         <div className="flex gap-0.5">
           {CAMERAS.map((c) => {
-            const live = !!(manifest.files.videoRenditions?.[c.id]?.length || manifest.files.video?.[c.id]);
+            const live = hasVideo(manifest, c.id);
             return (
               <button
                 key={c.id}
                 type="button"
+                title={`${c.label} camera${live ? '' : ' (offline)'}`}
                 onClick={() => ui.setPip({pipCamera: c.id})}
                 className={cn(
                   'flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5',
-                  ui.pipCamera === c.id ? 'bg-white/15 text-white' : 'hover:text-white',
+                  view === c.id ? 'bg-white/15 text-white' : 'hover:text-white',
                 )}
               >
                 <span className={cn('h-1.5 w-1.5 rounded-full', live ? 'bg-[#e3412b]' : 'bg-white/30')} />
-                {c.label}
+                {narrow ? c.short : c.label}
               </button>
             );
           })}
+          {liveCount > 1 && (
+            <button
+              type="button"
+              title="All cameras"
+              onClick={() => ui.setPip({pipCamera: 'all'})}
+              className={cn(
+                'flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5',
+                ui.pipCamera === 'all' ? 'bg-white/15 text-white' : 'hover:text-white',
+              )}
+            >
+              <LayoutGrid size={11} />
+              {!narrow && 'All'}
+            </button>
+          )}
         </div>
         <div className="ml-auto flex items-center gap-1">
           <select
@@ -167,40 +201,90 @@ function Pip({trajectory}: {trajectory: Trajectory}) {
         </div>
       </div>
       <div className={cn('relative bg-black', ui.pipExpanded ? 'h-[calc(100%-2rem)]' : 'aspect-video')}>
-        <FrontVideo plotDir={plotDir} offset={offset} visible={ui.pipCamera === 'front'} />
-        {ui.pipCamera !== 'front' && (
-          <Offline label={`${CAMERAS.find((c) => c.id === ui.pipCamera)?.label} camera offline`} />
-        )}
+        {CAMERAS.map((c) => {
+          const shown = view === 'all' || view === c.id;
+          const live = hasVideo(manifest, c.id);
+          // Front is always mounted (master clock); others only while visible.
+          if (!shown && !(c.id === 'front' && live)) return null;
+          return (
+            <div
+              key={c.id}
+              className={cn(
+                'absolute overflow-hidden',
+                view === 'all' ? ['h-1/2 w-1/2 border border-black', GRID_SLOT[c.id]] : 'inset-0',
+                !shown && 'invisible',
+              )}
+            >
+              {live ? (
+                <CameraVideo
+                  camera={c.id}
+                  plotDir={plotDir}
+                  offset={offset}
+                  master={c.id === 'front'}
+                  visible={shown}
+                  qualityCap={view === 'all' ? GRID_AUTO_CAP : null}
+                  compact={view === 'all'}
+                />
+              ) : (
+                <Offline label={`${c.label} camera offline`} compact={view === 'all'} />
+              )}
+              {view === 'all' && (
+                <span className="pointer-events-none absolute top-1 left-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white/90">
+                  {c.label}
+                </span>
+              )}
+            </div>
+          );
+        })}
         <CaptureClock captureDate={manifest.captureDate} />
       </div>
     </div>
   );
 }
 
-function FrontVideo({plotDir, offset, visible}: {plotDir: string; offset: number; visible: boolean}) {
+interface CameraVideoProps {
+  camera: CameraPosition;
+  plotDir: string;
+  offset: number;
+  /** Front camera: registers as the replay's master clock. Others follow it. */
+  master: boolean;
+  /** On screen. A hidden <video> drops frames by design, so auto quality only judges visible ones. */
+  visible: boolean;
+  /** Upper bound for 'Auto' quality (grid view), null = none. */
+  qualityCap: number | null;
+  compact: boolean;
+}
+
+function CameraVideo({camera, plotDir, offset, master, visible, qualityCap, compact}: CameraVideoProps) {
   const {manifest} = usePlotData();
   const quality = useReplayUi((s) => s.quality);
   const setActiveRendition = useReplayUi((s) => s.setActiveRendition);
-  const activeLabel = useReplayUi((s) => s.activeRendition);
-  const sources = useMemo(() => sourcesFor(plotDir, manifest, 'front'), [plotDir, manifest]);
+  const sources = useMemo(() => sourcesFor(plotDir, manifest, camera), [plotDir, manifest, camera]);
   const [failed, setFailed] = useState<Set<string>>(() => new Set());
   const [autoCap, setAutoCap] = useState<number | null>(null);
+  const el = useRef<HTMLVideoElement | null>(null);
 
-  const usableSources = useMemo(
-    () => (quality === 'auto' && autoCap ? sources.filter((s) => s.height === 0 || s.height <= autoCap) : sources),
-    [sources, quality, autoCap],
-  );
+  const usableSources = useMemo(() => {
+    if (quality !== 'auto') return sources;
+    const cap = Math.min(autoCap ?? Number.POSITIVE_INFINITY, qualityCap ?? Number.POSITIVE_INFINITY);
+    const capped = sources.filter((s) => s.height === 0 || s.height <= cap);
+    return capped.length ? capped : sources;
+  }, [sources, quality, autoCap, qualityCap]);
   const source: Source | null = pickSource(usableSources, quality, failed);
 
-  useEffect(() => setActiveRendition(source?.label ?? null), [source, setActiveRendition]);
-  useEffect(() => () => registerFrontVideo(null), []);
+  useEffect(() => {
+    if (master) setActiveRendition(source?.label ?? null);
+  }, [master, source, setActiveRendition]);
+  useEffect(() => (master ? () => registerFrontVideo(null) : undefined), [master]);
+  // Followers track the master clock; the master is driven by useReplayClock.
+  useFollowerVideo(el, offset, !master);
 
   // Auto quality: if more than a quarter of frames are dropped over a few seconds, step down once.
   useEffect(() => {
-    if (quality !== 'auto' || !source) return;
+    if (quality !== 'auto' || !source || !visible) return;
     let prev = {dropped: 0, total: 0};
     const id = window.setInterval(() => {
-      const v = getFrontVideo();
+      const v = el.current;
       if (!v || v.paused || !v.getVideoPlaybackQuality) return;
       const q = v.getVideoPlaybackQuality();
       const total = q.totalVideoFrames - prev.total;
@@ -212,21 +296,26 @@ function FrontVideo({plotDir, offset, visible}: {plotDir: string; offset: number
       }
     }, 3000);
     return () => window.clearInterval(id);
-  }, [quality, source, sources, failed]);
+  }, [quality, source, sources, failed, visible]);
 
-  if (!sources.length) return <Offline label="No front video in this export" />;
-  if (!source) return <Offline label="This browser can't decode any rendition of the front video" />;
+  const label = CAMERAS.find((c) => c.id === camera)?.label ?? camera;
+  if (!sources.length) return <Offline label={`No ${label.toLowerCase()} video in this export`} compact={compact} />;
+  if (!source)
+    return <Offline label={`This browser can't decode the ${label.toLowerCase()} video`} compact={compact} />;
 
   return (
     <>
       <video
         key={source.url}
-        ref={registerFrontVideo}
+        ref={(v) => {
+          el.current = v;
+          if (master) registerFrontVideo(v);
+        }}
         src={source.url}
         muted
         playsInline
         preload="auto"
-        className={cn('absolute inset-0 h-full w-full object-contain', !visible && 'invisible')}
+        className="absolute inset-0 h-full w-full object-contain"
         onLoadedMetadata={(e) => {
           const t = useViewerStore.getState().playback.t;
           const vt = toVideoTime(t, offset);
@@ -234,11 +323,14 @@ function FrontVideo({plotDir, offset, visible}: {plotDir: string; offset: number
         }}
         onError={() => setFailed((f) => new Set(f).add(source.url))}
       />
-      {visible && activeLabel && (
-        <span className="absolute bottom-1.5 left-1.5 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white/90">
-          {activeLabel}
-        </span>
-      )}
+      <span
+        className={cn(
+          'pointer-events-none absolute rounded bg-black/60 px-1.5 py-0.5 font-medium text-white/90',
+          compact ? 'right-1 bottom-1 text-[9px]' : 'bottom-1.5 left-1.5 text-[10px]',
+        )}
+      >
+        {source.label}
+      </span>
     </>
   );
 }
@@ -257,10 +349,15 @@ function CaptureClock({captureDate}: {captureDate: string}) {
   );
 }
 
-function Offline({label}: {label: string}) {
+function Offline({label, compact = false}: {label: string; compact?: boolean}) {
   return (
-    <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-[repeating-linear-gradient(135deg,#111_0_12px,#161616_12px_24px)] text-xs text-white/50">
-      <VideoOff size={20} />
+    <div
+      className={cn(
+        'absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-[repeating-linear-gradient(135deg,#111_0_12px,#161616_12px_24px)] text-center text-white/50',
+        compact ? 'px-2 text-[10px]' : 'text-xs',
+      )}
+    >
+      <VideoOff size={compact ? 16 : 20} />
       {label}
     </div>
   );
