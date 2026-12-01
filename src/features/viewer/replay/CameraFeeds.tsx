@@ -1,15 +1,17 @@
 /**
  * WS-E. Camera feeds as a picture-in-picture window over the 3D view (shown while replaying).
- *  - Every camera in the manifest (front / left / right / back) plays; the rest show "Camera offline".
+ *  - Every camera in the manifest (front / left / right / top, plus back on older rigs) plays; the
+ *    standard four without video show "Camera offline".
  *  - Each plays the best rendition the browser can decode (4K HEVC → 4K H.264 → 1080p → 720p); a
  *    decode error falls through to the next; "Auto" steps down if frames drop.
- *  - "All" shows every camera in a 2×2 grid (Auto quality is capped at 1080p there, 4 decoders).
+ *  - "All" stacks Front over Top, with Left | Right side by side underneath (a tall panel; Auto quality
+ *    is capped at 1080p there, 4 decoders).
  *  - Sizes S / M / L, drag the header to snap to a corner, expand to fill the viewer.
  * The front <video> stays mounted during replay (even if hidden) because it is the replay's master
  * clock (see replayClock.ts); the other cameras follow it (useFollowerVideo) and are only mounted
  * while on screen.
  */
-import {GripHorizontal, LayoutGrid, Maximize2, Minimize2, VideoOff, X} from 'lucide-react';
+import {GripHorizontal, Maximize2, Minimize2, Rows3, VideoOff, X} from 'lucide-react';
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {cn} from '@/lib/cn';
 import type {CameraPosition, PlotManifest, Trajectory} from '@/types';
@@ -21,22 +23,39 @@ import {registerFrontVideo, toVideoTime, useFollowerVideo} from './replayClock';
 import {type PipCorner, type PipSize, type PipView, useReplayUi, type VideoQuality} from './replayUi';
 import {pickSource, type Source, sourcesFor, stepDown} from './videoSources';
 
-const CAMERAS: {id: CameraPosition; label: string; short: string}[] = [
+interface CameraDef {
+  id: CameraPosition;
+  label: string;
+  short: string;
+}
+/** The rig's standard cameras, always listed (offline when the plot has no video for them). */
+const STANDARD: CameraDef[] = [
   {id: 'front', label: 'Front', short: 'F'},
   {id: 'left', label: 'Left', short: 'L'},
   {id: 'right', label: 'Right', short: 'R'},
-  {id: 'back', label: 'Back', short: 'B'},
+  {id: 'top', label: 'Top', short: 'T'},
 ];
-const GRID_AUTO_CAP = 1080;
-/** Tile position in the 2×2 grid (fixed order so the front <video> never remounts). */
-const GRID_SLOT: Record<CameraPosition, string> = {
-  front: 'left-0 top-0',
-  right: 'left-1/2 top-0',
-  left: 'left-0 top-1/2',
-  back: 'left-1/2 top-1/2',
-};
+/** Only listed when the plot has video for it (older rigs). */
+const BACK: CameraDef = {id: 'back', label: 'Back', short: 'B'};
+const ALL_CAMERAS = [...STANDARD, BACK];
 
 const hasVideo = (m: PlotManifest, c: CameraPosition) => !!(m.files.videoRenditions?.[c]?.length || m.files.video?.[c]);
+const camerasFor = (m: PlotManifest) => (hasVideo(m, 'back') ? ALL_CAMERAS : STANDARD);
+const labelOf = (c: CameraPosition) => ALL_CAMERAS.find((d) => d.id === c)?.label ?? c;
+
+const ALL_AUTO_CAP = 1080;
+/**
+ * "All" layout, as % of a 32:45 panel (16:9 tiles): Front (full width, 40 % high), Top under it, then
+ * Left | Right side by side (each half width, 20 % high). Back is not part of it.
+ */
+const ALL_SLOT: Partial<Record<CameraPosition, string>> = {
+  front: 'left-0 top-0 h-[40%] w-full',
+  top: 'left-0 top-[40%] h-[40%] w-full',
+  left: 'left-0 top-[80%] h-[20%] w-1/2',
+  right: 'left-1/2 top-[80%] h-[20%] w-1/2',
+};
+/** Tall "All" panel hugs the left or right edge of the viewer, following the PiP corner. */
+const ALL_SIDE: Record<PipCorner, string> = {tl: 'left-16', bl: 'left-16', tr: 'right-3', br: 'right-3'};
 
 const NEXT_SIZE: Record<PipSize, PipSize> = {s: 'm', m: 'l', l: 's'};
 const WIDTH: Record<PipSize, string> = {s: 'w-72', m: 'w-[30rem]', l: 'w-[44rem]'};
@@ -70,12 +89,14 @@ function Pip({trajectory}: {trajectory: Trajectory}) {
   const ui = useReplayUi();
   const firstPerson = useViewerStore((s) => s.cameraMode === 'follow');
   const offset = useVideoOffset(trajectory);
-  const liveCount = CAMERAS.filter((c) => hasVideo(manifest, c.id)).length;
-  // 'all' with a single live camera (e.g. after switching plots) falls back to front.
-  const view: PipView = ui.pipCamera === 'all' && liveCount < 2 ? 'front' : ui.pipCamera;
-  // The 2×2 grid needs room: always the large window.
-  let size: PipSize = firstPerson ? ui.pipSize : 's';
-  if (view === 'all') size = 'l';
+  const cameras = camerasFor(manifest);
+  const liveInAll = cameras.filter((c) => ALL_SLOT[c.id] && hasVideo(manifest, c.id)).length;
+  // 'all' with fewer than two live cameras (e.g. after switching plots) falls back to front.
+  let view: PipView = ui.pipCamera;
+  if (view === 'all' && liveInAll < 2) view = 'front';
+  else if (view !== 'all' && !cameras.some((c) => c.id === view)) view = 'front';
+  const all = view === 'all';
+  const size: PipSize = firstPerson ? ui.pipSize : 's';
   const box = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<{dx: number; dy: number} | null>(null);
 
@@ -104,13 +125,16 @@ function Pip({trajectory}: {trajectory: Trajectory}) {
   };
 
   const hidden = !ui.pipVisible;
-  const narrow = size === 's' && !ui.pipExpanded;
+  const narrow = size === 's' && !ui.pipExpanded && !all;
+  let placement: string | string[] = [WIDTH[size], CORNER[ui.pipCorner]];
+  if (ui.pipExpanded) placement = 'inset-x-16 top-3 bottom-20';
+  else if (all) placement = ['top-3 bottom-20', ALL_SIDE[ui.pipCorner]];
   return (
     <div
       ref={box}
       className={cn(
         'absolute z-20 overflow-hidden rounded-xl border border-white/10 bg-black shadow-2xl transition-[width] duration-200',
-        ui.pipExpanded ? 'inset-x-16 top-3 bottom-20' : [WIDTH[size], CORNER[ui.pipCorner]],
+        placement,
         hidden && 'pointer-events-none invisible',
       )}
       style={drag ? {transform: `translate(${drag.dx}px, ${drag.dy}px)`, transition: 'none'} : undefined}
@@ -124,7 +148,7 @@ function Pip({trajectory}: {trajectory: Trajectory}) {
       >
         {!ui.pipExpanded && <GripHorizontal size={13} className="text-white/40" />}
         <div className="flex gap-0.5">
-          {CAMERAS.map((c) => {
+          {cameras.map((c) => {
             const live = hasVideo(manifest, c.id);
             return (
               <button
@@ -142,7 +166,7 @@ function Pip({trajectory}: {trajectory: Trajectory}) {
               </button>
             );
           })}
-          {liveCount > 1 && (
+          {liveInAll > 1 && (
             <button
               type="button"
               title="All cameras"
@@ -152,7 +176,7 @@ function Pip({trajectory}: {trajectory: Trajectory}) {
                 ui.pipCamera === 'all' ? 'bg-white/15 text-white' : 'hover:text-white',
               )}
             >
-              <LayoutGrid size={11} />
+              <Rows3 size={11} />
               {!narrow && 'All'}
             </button>
           )}
@@ -172,7 +196,7 @@ function Pip({trajectory}: {trajectory: Trajectory}) {
               </option>
             ))}
           </select>
-          {firstPerson && !ui.pipExpanded && (
+          {firstPerson && !ui.pipExpanded && !all && (
             <button
               type="button"
               title="Window size"
@@ -200,9 +224,9 @@ function Pip({trajectory}: {trajectory: Trajectory}) {
           </button>
         </div>
       </div>
-      <div className={cn('relative bg-black', ui.pipExpanded ? 'h-[calc(100%-2rem)]' : 'aspect-video')}>
-        {CAMERAS.map((c) => {
-          const shown = view === 'all' || view === c.id;
+      <div className={cn('relative bg-black', bodyClass(all, ui.pipExpanded))}>
+        {cameras.map((c) => {
+          const shown = all ? !!ALL_SLOT[c.id] : view === c.id;
           const live = hasVideo(manifest, c.id);
           // Front is always mounted (master clock); others only while visible.
           if (!shown && !(c.id === 'front' && live)) return null;
@@ -211,7 +235,7 @@ function Pip({trajectory}: {trajectory: Trajectory}) {
               key={c.id}
               className={cn(
                 'absolute overflow-hidden',
-                view === 'all' ? ['h-1/2 w-1/2 border border-black', GRID_SLOT[c.id]] : 'inset-0',
+                all && shown ? ['border border-black', ALL_SLOT[c.id]] : 'inset-0',
                 !shown && 'invisible',
               )}
             >
@@ -222,13 +246,13 @@ function Pip({trajectory}: {trajectory: Trajectory}) {
                   offset={offset}
                   master={c.id === 'front'}
                   visible={shown}
-                  qualityCap={view === 'all' ? GRID_AUTO_CAP : null}
-                  compact={view === 'all'}
+                  qualityCap={all ? ALL_AUTO_CAP : null}
+                  compact={all}
                 />
               ) : (
-                <Offline label={`${c.label} camera offline`} compact={view === 'all'} />
+                <Offline label={`${c.label} camera offline`} compact={all} />
               )}
-              {view === 'all' && (
+              {all && shown && (
                 <span className="pointer-events-none absolute top-1 left-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white/90">
                   {c.label}
                 </span>
@@ -240,6 +264,12 @@ function Pip({trajectory}: {trajectory: Trajectory}) {
       </div>
     </div>
   );
+}
+
+/** Video area: 16:9 for one camera; a 32:45 column for "All" (fits the panel height, centred when expanded). */
+function bodyClass(all: boolean, expanded: boolean) {
+  if (all) return 'mx-auto aspect-[32/45] h-[calc(100%-2rem)] max-w-full';
+  return expanded ? 'h-[calc(100%-2rem)]' : 'aspect-video';
 }
 
 interface CameraVideoProps {
@@ -298,7 +328,7 @@ function CameraVideo({camera, plotDir, offset, master, visible, qualityCap, comp
     return () => window.clearInterval(id);
   }, [quality, source, sources, failed, visible]);
 
-  const label = CAMERAS.find((c) => c.id === camera)?.label ?? camera;
+  const label = labelOf(camera);
   if (!sources.length) return <Offline label={`No ${label.toLowerCase()} video in this export`} compact={compact} />;
   if (!source)
     return <Offline label={`This browser can't decode the ${label.toLowerCase()} video`} compact={compact} />;

@@ -98,7 +98,8 @@ export function FirstPersonCamera({trajectory}: {trajectory: Trajectory}) {
       useReplayUi.setState({look: {yaw: lookYaw, pitch: lookPitch}});
     }
 
-    const yaw = p.yaw + THREE.MathUtils.degToRad(cal.headingOffsetDeg) + lookYaw;
+    // Heading offset: positive turns the view right (clockwise from above), like the UI slider.
+    const yaw = p.yaw - THREE.MathUtils.degToRad(cal.headingOffsetDeg) + lookYaw;
     const pitch = THREE.MathUtils.degToRad(cal.pitchDeg) + lookPitch;
     const e = pos.current;
     camera.position.copy(e);

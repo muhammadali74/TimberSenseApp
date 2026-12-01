@@ -27,7 +27,7 @@ TREE_KEYS = {"id": int, "valid": bool, "species": str, "base": list, "top": list
 TREE_NUMERIC = ["dbhCm", "dbhCmQsm", "heightM", "heightMQsm", "basalAreaM2", "volumeM3", "biomassKg", "carbonKg",
                 "co2eKg", "crownRadiusM", "stemTiltDeg", "nnDistM", "nnId"]
 QSM_STATUS = {"ok", "partial", "no_tree", "not_run"}
-CAMERAS = {"front", "left", "right", "back"}
+CAMERAS = {"front", "left", "right", "top", "back"}
 
 
 class Report:

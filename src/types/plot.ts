@@ -31,7 +31,8 @@ export interface PlotSummary {
   nThinningRemove: number;
 }
 
-export type CameraPosition = 'front' | 'left' | 'right' | 'back';
+/** Rig cameras. TS-02 has front / left / right / top; 'back' is kept for older exports. */
+export type CameraPosition = 'front' | 'left' | 'right' | 'top' | 'back';
 
 /** One encoding of a camera video. Listed best-first in `files.videoRenditions` (WS-E picks what the browser can decode). */
 export interface VideoRendition {
