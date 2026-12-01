@@ -4,7 +4,7 @@
  *    standard four without video show "Camera offline".
  *  - Each plays the best rendition the browser can decode (4K HEVC → 4K H.264 → 1080p → 720p); a
  *    decode error falls through to the next; "Auto" steps down if frames drop.
- *  - "All" stacks Front over Top, with Left | Right side by side underneath (a tall panel; Auto quality
+ *  - "All" stacks Top over Front, with Left | Right side by side underneath (a tall panel; Auto quality
  *    is capped at 1080p there, 4 decoders).
  *  - Sizes S / M / L, drag the header to snap to a corner, expand to fill the viewer.
  * The front <video> stays mounted during replay (even if hidden) because it is the replay's master
@@ -45,12 +45,12 @@ const labelOf = (c: CameraPosition) => ALL_CAMERAS.find((d) => d.id === c)?.labe
 
 const ALL_AUTO_CAP = 1080;
 /**
- * "All" layout, as % of a 32:45 panel (16:9 tiles): Front (full width, 40 % high), Top under it, then
+ * "All" layout, as % of a 32:45 panel (16:9 tiles): Top (full width, 40 % high), Front under it, then
  * Left | Right side by side (each half width, 20 % high). Back is not part of it.
  */
 const ALL_SLOT: Partial<Record<CameraPosition, string>> = {
-  front: 'left-0 top-0 h-[40%] w-full',
-  top: 'left-0 top-[40%] h-[40%] w-full',
+  top: 'left-0 top-0 h-[40%] w-full',
+  front: 'left-0 top-[40%] h-[40%] w-full',
   left: 'left-0 top-[80%] h-[20%] w-1/2',
   right: 'left-1/2 top-[80%] h-[20%] w-1/2',
 };
