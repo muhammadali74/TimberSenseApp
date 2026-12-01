@@ -10,6 +10,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  RotateCw,
   ScanEye,
   SkipBack,
   SkipForward,
@@ -27,7 +28,7 @@ import {type PlaybackSpeed, useViewerStore} from '../store';
 import {PathOverview} from './PathOverview';
 import {PATH_GRADIENT_CSS} from './pathColors';
 import {seekTo, useReplayClock} from './replayClock';
-import {useReplayUi} from './replayUi';
+import {HEADING_LIMIT_DEG, nudgeHeading, useReplayUi} from './replayUi';
 import {getPath, indexAt} from './trajectoryPath';
 import {effectiveIntrinsics, hfovOf, vfovOf} from './videoProjection';
 
@@ -80,6 +81,8 @@ function Timeline({trajectory, enabled}: {trajectory: Trajectory; enabled: boole
       } else if (e.key === 'ArrowLeft') seekTo(useViewerStore.getState().playback.t - 5, offset, duration);
       else if (e.key === 'ArrowRight') seekTo(useViewerStore.getState().playback.t + 5, offset, duration);
       else if (e.key.toLowerCase() === 'f') setCameraMode(mode === 'follow' ? 'orbit' : 'follow');
+      else if (e.key === '[') nudgeHeading(-HEADING_STEP_DEG);
+      else if (e.key === ']') nudgeHeading(HEADING_STEP_DEG);
       else if (e.key === 'Escape' && mode === 'follow') setCameraMode('orbit');
     };
     window.addEventListener('keydown', onKey);
@@ -150,6 +153,7 @@ function Timeline({trajectory, enabled}: {trajectory: Trajectory; enabled: boole
         </div>
 
         <div className="mx-1 h-6 w-px bg-border-subtle" />
+        {firstPerson && <HeadingControl />}
         <button
           type="button"
           onClick={() => setCameraMode(firstPerson ? 'orbit' : 'follow')}
@@ -246,14 +250,18 @@ function CalibrationPopover() {
             <NudgeBtn onClick={() => set({timeOffsetS: +(cal.timeOffsetS + frame).toFixed(3)})}>+1f</NudgeBtn>
           </div>
         </Field>
-        <Field label="Heading" value={`${cal.headingOffsetDeg.toFixed(0)}°`}>
-          <Slider
-            value={cal.headingOffsetDeg}
-            min={-45}
-            max={45}
-            step={1}
-            onChange={(v) => set({headingOffsetDeg: v})}
-          />
+        <Field label="Heading" value={fmtHeading(cal.headingOffsetDeg)}>
+          <div className="flex items-center gap-2">
+            <NudgeBtn onClick={() => nudgeHeading(-HEADING_STEP_DEG)}>−{HEADING_STEP_DEG}°</NudgeBtn>
+            <Slider
+              value={cal.headingOffsetDeg}
+              min={-HEADING_LIMIT_DEG}
+              max={HEADING_LIMIT_DEG}
+              step={1}
+              onChange={(v) => set({headingOffsetDeg: v})}
+            />
+            <NudgeBtn onClick={() => nudgeHeading(HEADING_STEP_DEG)}>+{HEADING_STEP_DEG}°</NudgeBtn>
+          </div>
         </Field>
         <Field label="Camera tilt" value={`${cal.pitchDeg.toFixed(0)}°`}>
           <Slider value={cal.pitchDeg} min={-35} max={20} step={1} onChange={(v) => set({pitchDeg: v})} />
@@ -354,6 +362,36 @@ function RevealSwitch() {
   const reveal = useViewerStore((s) => s.playback.reveal);
   const setPlayback = useViewerStore((s) => s.setPlayback);
   return <Switch label="Live reveal of the point cloud" checked={reveal} onChange={(v) => setPlayback({reveal: v})} />;
+}
+
+const HEADING_STEP_DEG = 5;
+const fmtHeading = (d: number) => `${d > 0 ? '+' : ''}${d.toFixed(0)}°`;
+
+/** Inline heading rotation for the first-person view (−90…+90°, [ / ] keys); click the value to reset. */
+function HeadingControl() {
+  const heading = useReplayUi((s) => s.calibration.headingOffsetDeg);
+  const set = useReplayUi((s) => s.setCalibration);
+  return (
+    <div className="flex shrink-0 items-center gap-0.5 rounded-lg bg-surface-3 px-0.5">
+      <IconBtn label={`Rotate heading left ${HEADING_STEP_DEG}° ([)`} onClick={() => nudgeHeading(-HEADING_STEP_DEG)}>
+        <RotateCcw size={14} />
+      </IconBtn>
+      <button
+        type="button"
+        title="Heading offset — click to reset to 0°"
+        onClick={() => set({headingOffsetDeg: 0})}
+        className={cn(
+          'fd-mono w-11 cursor-pointer text-center text-xs',
+          heading ? 'font-semibold text-fg' : 'text-fg-muted',
+        )}
+      >
+        {fmtHeading(heading)}
+      </button>
+      <IconBtn label={`Rotate heading right ${HEADING_STEP_DEG}° (])`} onClick={() => nudgeHeading(HEADING_STEP_DEG)}>
+        <RotateCw size={14} />
+      </IconBtn>
+    </div>
+  );
 }
 
 function NudgeBtn({onClick, children}: {onClick: () => void; children: React.ReactNode}) {

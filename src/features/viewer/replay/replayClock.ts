@@ -4,9 +4,12 @@
  * 3D camera moves at display rate (≤ 1 frame of error). Paused / scrubbing / no video: the
  * timeline is master and the video is seeked to match.
  *
- * Time bases: playback.t is trajectory time; video time = playback.t + videoOffset.
+ * Other cameras (left / right / back) are followers: see useFollowerVideo.
+ *
+ * Time bases: playback.t is trajectory time; video time = playback.t + videoOffset (same for every
+ * camera — the rig starts all cameras together).
  */
-import {useEffect} from 'react';
+import {type RefObject, useEffect} from 'react';
 import {useViewerStore} from '../store';
 
 interface FrameStamp {
@@ -126,4 +129,53 @@ export function seekTo(t: number, offset: number, duration: number) {
     const vt = toVideoTime(clamped, offset);
     if (vt >= 0 && vt < v.duration) v.currentTime = vt;
   }
+}
+
+/**
+ * Keeps a non-master camera <video> in step with the replay clock (playback.t, which the front video
+ * drives). Small drift is absorbed by nudging playbackRate (no visible jump); drift beyond
+ * `maxDriftS` (e.g. after a stall) is fixed with a seek. Paused / out of range: parked on the frame.
+ */
+export function useFollowerVideo(
+  ref: RefObject<HTMLVideoElement | null>,
+  offset: number,
+  enabled = true,
+  maxDriftS = 0.35,
+) {
+  useEffect(() => {
+    if (!enabled) return;
+    let raf = 0;
+    const tick = () => {
+      raf = requestAnimationFrame(tick);
+      const v = ref.current;
+      if (!usable(v)) return;
+      const pb = useViewerStore.getState().playback;
+      const target = toVideoTime(pb.t, offset);
+      const inRange = target >= 0 && target < v.duration - 0.05;
+      if (pb.playing && inRange) {
+        if (v.paused && !v.ended) void v.play().catch(() => {});
+        if (v.seeking) return;
+        const drift = v.currentTime - target; // > 0: follower ahead
+        if (Math.abs(drift) > maxDriftS) {
+          v.currentTime = target;
+          return;
+        }
+        // Proportional rate correction, ±10 %, quantised so we don't touch playbackRate every frame.
+        const nudge = Math.abs(drift) > 0.04 ? Math.max(-0.1, Math.min(0.1, -drift * 0.5)) : 0;
+        const rate = Math.round(pb.speed * (1 + nudge) * 100) / 100;
+        if (v.playbackRate !== rate) v.playbackRate = rate;
+      } else {
+        if (!v.paused) v.pause();
+        if (v.playbackRate !== pb.speed) v.playbackRate = pb.speed;
+        const parked = Math.min(Math.max(0, target), v.duration - 0.05);
+        if (!v.seeking && Math.abs(v.currentTime - parked) > 0.04) v.currentTime = parked;
+      }
+    };
+    raf = requestAnimationFrame(tick);
+    const el = ref.current;
+    return () => {
+      cancelAnimationFrame(raf);
+      el?.pause();
+    };
+  }, [ref, offset, enabled, maxDriftS]);
 }

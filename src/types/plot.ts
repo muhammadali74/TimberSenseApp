@@ -31,7 +31,8 @@ export interface PlotSummary {
   nThinningRemove: number;
 }
 
-export type CameraPosition = 'front' | 'left' | 'right' | 'back';
+/** Rig cameras. TS-02 has front / left / right / top; 'back' is kept for older exports. */
+export type CameraPosition = 'front' | 'left' | 'right' | 'top' | 'back';
 
 /** One encoding of a camera video. Listed best-first in `files.videoRenditions` (WS-E picks what the browser can decode). */
 export interface VideoRendition {
@@ -99,6 +100,8 @@ export interface PlotManifest {
     videoRenditions?: Partial<Record<CameraPosition, VideoRendition[]>>;
     /** Front-camera intrinsics (`camera.json`, CameraIntrinsics). */
     camera?: string;
+    /** Per-camera intrinsics where known, e.g. { front: 'camera.json', back: 'camera_back.json' }. */
+    cameras?: Partial<Record<CameraPosition, string>>;
     /** e.g. { hist_dbh_cm: 'media/hist_dbh_cm.png' } */
     charts?: Record<string, string>;
   };

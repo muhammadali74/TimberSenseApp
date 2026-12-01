@@ -9,6 +9,7 @@ import type {CameraPosition} from '@/types';
 export interface Calibration {
   /** Added on top of trajectory.videoOffsetS: video t = traj t + videoOffsetS + timeOffsetS */
   timeOffsetS: number;
+  /** −90…+90°, positive = view turned right. */
   headingOffsetDeg: number;
   pitchDeg: number;
   /** Horizontal / vertical FOV overrides in degrees; null = use the plot's camera.json. */
@@ -26,9 +27,14 @@ export const DEFAULT_CALIBRATION: Calibration = {
   heightOffsetM: 0,
 };
 
+/** First-person heading offset range (degrees). */
+export const HEADING_LIMIT_DEG = 90;
+
 export type VideoQuality = 'auto' | 2160 | 1080 | 720;
 export type PipSize = 's' | 'm' | 'l';
 export type PipCorner = 'tl' | 'tr' | 'bl' | 'br';
+/** One camera, or 'all' = 2×2 grid of every camera. */
+export type PipView = CameraPosition | 'all';
 
 interface ReplayUiState {
   plotId: string | null;
@@ -38,14 +44,14 @@ interface ReplayUiState {
   pipSize: PipSize;
   pipCorner: PipCorner;
   pipExpanded: boolean;
-  pipCamera: CameraPosition;
+  pipCamera: PipView;
   /** Free-look offset added to the walking direction (radians); eases back to 0 while playing. */
   look: {yaw: number; pitch: number};
   /** Outline of the video's frame over the first-person 3D view. */
   showFrame: boolean;
   /** Bird's-eye path overview: top-down orbit view with the capture path drawn over the cloud. */
   pathView: boolean;
-  /** Set by CameraFeeds: what is actually playing, for display. */
+  /** Set by CameraFeeds: what the front (master) video is actually playing, for display. */
   activeRendition: string | null;
 
   loadForPlot: (plotId: string) => void;
@@ -61,12 +67,19 @@ interface ReplayUiState {
 }
 
 // v2: FOV comes from camera.json — calibrations saved before that (single 95° hfov) are ignored.
-const key = (plotId: string) => `timbersense.replay.calibration.v2.${plotId}`;
+// v3: heading sign flipped (positive = right); v2 entries are migrated by negating the heading.
+const key = (plotId: string) => `timbersense.replay.calibration.v3.${plotId}`;
+const keyV2 = (plotId: string) => `timbersense.replay.calibration.v2.${plotId}`;
 
 function readCalibration(plotId: string): Calibration {
   try {
     const raw = localStorage.getItem(key(plotId));
     if (raw) return {...DEFAULT_CALIBRATION, ...(JSON.parse(raw) as Partial<Calibration>)};
+    const old = localStorage.getItem(keyV2(plotId));
+    if (old) {
+      const c = {...DEFAULT_CALIBRATION, ...(JSON.parse(old) as Partial<Calibration>)};
+      return {...c, headingOffsetDeg: -c.headingOffsetDeg};
+    }
   } catch {
     /* storage unavailable — use defaults */
   }
@@ -112,3 +125,13 @@ export const useReplayUi = create<ReplayUiState>()((set, get) => ({
   setShowFrame: (showFrame) => set({showFrame}),
   setPathView: (pathView) => set({pathView}),
 }));
+
+/**
+ * Rotate the first-person heading by `deltaDeg`, clamped to ±HEADING_LIMIT_DEG. Positive turns the view
+ * right (clockwise from above).
+ */
+export function nudgeHeading(deltaDeg: number) {
+  const {calibration, setCalibration} = useReplayUi.getState();
+  const next = Math.max(-HEADING_LIMIT_DEG, Math.min(HEADING_LIMIT_DEG, calibration.headingOffsetDeg + deltaDeg));
+  setCalibration({headingOffsetDeg: next});
+}

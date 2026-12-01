@@ -35,8 +35,65 @@ export const FARIY_1_TEST_SUMMARY: PlotSummary = {
   nThinningRemove: 12,
 };
 
+/** From testdata/map_fused_cropped_r20_ff3d/plot_summary.json (exported as fairy_2). */
+export const FAIRY_2_SUMMARY: PlotSummary = {
+  plotAreaM2: 1623.25,
+  nInstances: 191,
+  nValidTrees: 154,
+  nRejected: 37,
+  stemsPerHa: 948.7,
+  dbhCmMean: 19.75,
+  dbhCmMedian: 18.41,
+  dbhCmMin: 8.22,
+  dbhCmMax: 72.34,
+  quadraticMeanDbhCm: 21.43,
+  heightMMean: 8.19,
+  heightMMax: 22.99,
+  basalAreaM2: 3.608,
+  basalAreaM2PerHa: 22.23,
+  woodVolumeM3: 19.464,
+  woodVolumeM3PerHa: 119.91,
+  biomassT: 9.732,
+  biomassTPerHa: 59.95,
+  carbonT: 4.866,
+  co2eT: 17.843,
+  nSpacingConflictTrees: 122,
+  nThinningRemove: 69,
+};
+
+/** From PipelineRunner outputs/20261120_090713 (plot.json summary). */
+export const PLOT_20261120_090713_SUMMARY: PlotSummary = {
+  plotAreaM2: 1631.41,
+  nInstances: 161,
+  nValidTrees: 58,
+  nRejected: 103,
+  stemsPerHa: 355.52,
+  dbhCmMean: 43.25,
+  dbhCmMedian: 43.42,
+  dbhCmMin: 7.79,
+  dbhCmMax: 124.53,
+  quadraticMeanDbhCm: 49.84,
+  heightMMean: 18.5,
+  heightMMax: 33.96,
+  basalAreaM2: 3.707,
+  basalAreaM2PerHa: 22.73,
+  woodVolumeM3: 63.545,
+  woodVolumeM3PerHa: 389.51,
+  biomassT: 31.772,
+  biomassTPerHa: 194.75,
+  carbonT: 15.886,
+  co2eT: 58.255,
+  nSpacingConflictTrees: 33,
+  nThinningRemove: 17,
+};
+
+/** Plot 20261120_090713 location — approximate (Okanagan, BC) until the GPS fix is available. */
+const P20261120: LonLat = [-119.2489, 49.8612];
+
 /** Plot FR-01 location (plot.json geo) — approximate until the GPS fix is confirmed. */
 const FR01: LonLat = [73.5237, 33.8086];
+/** Plot FR-02 location — approximate (no GPS fix yet), ~55 m NE of FR-01. */
+const FR02: LonLat = [73.5242, 33.8089];
 
 function blocks(
   seed: number,
@@ -67,6 +124,15 @@ const KS_BLOCKS: BlockSpec[] = [
         captureDate: '2026-09-30T16:28:35+05:00',
         dataPath: '/data/plots/fariy_1_test',
         summary: FARIY_1_TEST_SUMMARY,
+      },
+      {
+        id: 'fairy_2',
+        name: 'Plot FR-02',
+        center: FR02,
+        status: 'processed',
+        captureDate: '2026-09-30T15:52:24+05:00',
+        dataPath: '/data/plots/fairy_2',
+        summary: FAIRY_2_SUMMARY,
       },
       {
         // Same capture as FR-01, subsampled to 300k points for fast loading. No summary, so it
@@ -126,14 +192,27 @@ export const catalog: Project[] = [
     status: 'active',
     center: OKANAGAN,
     areaHa: 0,
-    lastCapture: '2026-08-21',
+    lastCapture: '2026-11-20',
     species: ['Douglas-fir', 'Lodgepole pine'],
     targets: {sph: 1200, minDbhCm: 7.5},
     blocks: blocks(
       8101,
       OKANAGAN,
       [
-        blk('A18667/216/LV4357', 'cruised', 12.6, [0, 0]),
+        {
+          ...blk('A18667/216/LV4357', 'cruised', 12.6, [0, 0]),
+          extraPlots: [
+            {
+              id: '20261120_090713',
+              name: 'Plot 2026-11-20 09:07',
+              center: P20261120,
+              status: 'processed',
+              captureDate: '2026-11-20T09:07:13-08:00',
+              dataPath: '/data/plots/20261120_090713',
+              summary: PLOT_20261120_090713_SUMMARY,
+            },
+          ],
+        },
         blk('A18667/541/LV4386', 'cruised', 9.4, [1500, 700]),
         blk('A18667/217/LV4357', 'in_progress', 8.1, [-900, -650]),
         blk('A18670/102/LV4401', 'in_progress', 15.2, [2600, -1100]),
