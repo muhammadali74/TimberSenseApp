@@ -61,6 +61,35 @@ export const FAIRY_2_SUMMARY: PlotSummary = {
   nThinningRemove: 69,
 };
 
+/** From PipelineRunner outputs/20261120_090713 (plot.json summary). */
+export const PLOT_20261120_090713_SUMMARY: PlotSummary = {
+  plotAreaM2: 1631.41,
+  nInstances: 161,
+  nValidTrees: 58,
+  nRejected: 103,
+  stemsPerHa: 355.52,
+  dbhCmMean: 43.25,
+  dbhCmMedian: 43.42,
+  dbhCmMin: 7.79,
+  dbhCmMax: 124.53,
+  quadraticMeanDbhCm: 49.84,
+  heightMMean: 18.5,
+  heightMMax: 33.96,
+  basalAreaM2: 3.707,
+  basalAreaM2PerHa: 22.73,
+  woodVolumeM3: 63.545,
+  woodVolumeM3PerHa: 389.51,
+  biomassT: 31.772,
+  biomassTPerHa: 194.75,
+  carbonT: 15.886,
+  co2eT: 58.255,
+  nSpacingConflictTrees: 33,
+  nThinningRemove: 17,
+};
+
+/** Plot 20261120_090713 location — approximate (Okanagan, BC) until the GPS fix is available. */
+const P20261120: LonLat = [-119.2489, 49.8612];
+
 /** Plot FR-01 location (plot.json geo) — approximate until the GPS fix is confirmed. */
 const FR01: LonLat = [73.5237, 33.8086];
 /** Plot FR-02 location — approximate (no GPS fix yet), ~55 m NE of FR-01. */
@@ -163,14 +192,27 @@ export const catalog: Project[] = [
     status: 'active',
     center: OKANAGAN,
     areaHa: 0,
-    lastCapture: '2026-08-21',
+    lastCapture: '2026-11-20',
     species: ['Douglas-fir', 'Lodgepole pine'],
     targets: {sph: 1200, minDbhCm: 7.5},
     blocks: blocks(
       8101,
       OKANAGAN,
       [
-        blk('A18667/216/LV4357', 'cruised', 12.6, [0, 0]),
+        {
+          ...blk('A18667/216/LV4357', 'cruised', 12.6, [0, 0]),
+          extraPlots: [
+            {
+              id: '20261120_090713',
+              name: 'Plot 2026-11-20 09:07',
+              center: P20261120,
+              status: 'processed',
+              captureDate: '2026-11-20T09:07:13-08:00',
+              dataPath: '/data/plots/20261120_090713',
+              summary: PLOT_20261120_090713_SUMMARY,
+            },
+          ],
+        },
         blk('A18667/541/LV4386', 'cruised', 9.4, [1500, 700]),
         blk('A18667/217/LV4357', 'in_progress', 8.1, [-900, -650]),
         blk('A18670/102/LV4401', 'in_progress', 15.2, [2600, -1100]),
